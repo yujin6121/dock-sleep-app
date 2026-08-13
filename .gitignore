@@ -1,0 +1,13 @@
+# macOS
+.DS_Store
+*.log
+*.swiftsourceinfo
+*.dia
+
+# 빌드 산출물
+build/
+DerivedData/
+*.app
+
+# Swift Package Manager (사용 시)
+.swiftpm/
