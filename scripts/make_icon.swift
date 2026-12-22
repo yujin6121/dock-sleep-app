@@ -31,8 +31,30 @@ let topColor = NSColor(calibratedRed: 0.28, green: 0.56, blue: 0.95, alpha: 1)
 let bottomColor = NSColor(calibratedRed: 0.08, green: 0.27, blue: 0.52, alpha: 1)
 
 func renderIcon(px: CGFloat, url: URL) throws {
-    let image = NSImage(size: NSSize(width: px, height: px))
-    image.lockFocus()
+    let size = Int(px)
+    guard let rep = NSBitmapImageRep(
+        bitmapDataPlanes: nil,
+        pixelsWide: size,
+        pixelsHigh: size,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
+    ) else {
+        throw NSError(domain: "make_icon", code: 1, userInfo: [NSLocalizedDescriptionKey: "비트맵 생성 실패 (\(size)px)"])
+    }
+    rep.size = NSSize(width: px, height: px)
+
+    guard let context = NSGraphicsContext(bitmapImageRep: rep) else {
+        throw NSError(domain: "make_icon", code: 2, userInfo: [NSLocalizedDescriptionKey: "그래픽 컨텍스트 생성 실패 (\(size)px)"])
+    }
+
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = context
+    defer { NSGraphicsContext.restoreGraphicsState() }
 
     let rect = NSRect(x: 0, y: 0, width: px, height: px)
     let corner = px * 0.22
@@ -40,24 +62,27 @@ func renderIcon(px: CGFloat, url: URL) throws {
     NSGradient(starting: topColor, ending: bottomColor)?.draw(in: background, angle: -90)
 
     if let symbol = NSImage(systemSymbolName: "moon.zzz.fill", accessibilityDescription: nil) {
-        let config = NSImage.SymbolConfiguration(pointSize: px * 0.5, weight: .regular)
+        let sizeConfig = NSImage.SymbolConfiguration(pointSize: px * 0.5, weight: .regular)
+        let colorConfig = NSImage.SymbolConfiguration(paletteColors: [.white])
+        let config = sizeConfig.applying(colorConfig)
         let sized = symbol.withSymbolConfiguration(config) ?? symbol
-        let side = px * 0.55
+        let drawSize = sized.size
+        let scale = min((px * 0.6) / max(drawSize.width, 1), (px * 0.6) / max(drawSize.height, 1))
+        let width = drawSize.width * scale
+        let height = drawSize.height * scale
         let symbolRect = NSRect(
-            x: (px - side) / 2,
-            y: (px - side) / 2,
-            width: side,
-            height: side
+            x: (px - width) / 2,
+            y: (px - height) / 2,
+            width: width,
+            height: height
         )
         sized.draw(in: symbolRect, from: .zero, operation: .sourceOver, fraction: 1.0, respectFlipped: false, hints: nil)
     }
 
-    image.unlockFocus()
+    context.flushGraphics()
 
-    guard let tiff = image.tiffRepresentation,
-          let rep = NSBitmapImageRep(data: tiff),
-          let png = rep.representation(using: .png, properties: [:]) else {
-        throw NSError(domain: "make_icon", code: 1, userInfo: [NSLocalizedDescriptionKey: "PNG 렌더링 실패 (\(px)px)"])
+    guard let png = rep.representation(using: .png, properties: [:]) else {
+        throw NSError(domain: "make_icon", code: 3, userInfo: [NSLocalizedDescriptionKey: "PNG 렌더링 실패 (\(size)px)"])
     }
     try png.write(to: url)
 }

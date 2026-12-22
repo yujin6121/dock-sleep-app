@@ -5,8 +5,21 @@ import Foundation
 
 let appBundleID = "com.yujin.hpdocksleep"
 
-let dockVendorID: Int32 = 0x03F0
-let dockProductID: Int32 = 0x046B
+// MARK: - Dock / HID 상수 (매직넘버 상수화)
+
+enum DockDevice {
+    static let vendorID: Int32 = 0x03F0
+    static let productID: Int32 = 0x046B
+}
+
+enum HIDConstants {
+    /// Generic Desktop Page (0x01)
+    static let genericDesktopPage: UInt32 = 0x01
+    /// System Control — Sleep usage (0x82)
+    static let systemSleepUsage: UInt32 = 0x82
+    /// HID value when sleep button is pressed
+    static let pressedValue: UInt8 = 0x01
+}
 
 enum SettingsKeys {
     static let monitoringEnabled = "monitoringEnabled"
@@ -36,26 +49,7 @@ enum AppLanguage: String {
 }
 
 func tr(_ ko: String, _ en: String) -> String {
-    SettingsStore.currentLanguage == .english ? en : ko
-}
-
-func tr(_ dict: [AppLanguage: String]) -> String {
-    dict[SettingsStore.currentLanguage] ?? dict[.korean] ?? ""
-}
-
-extension Notification.Name {
-    static let monitoringChanged = Notification.Name("\(appBundleID).monitoringChanged")
-    static let languageChanged = Notification.Name("\(appBundleID).languageChanged")
-}
-
-// MARK: - 설정 기본값 등록
-
-func registerDefaults() {
-    UserDefaults.standard.register(defaults: [
-        SettingsKeys.monitoringEnabled: DefaultSettings.monitoringEnabled,
-        SettingsKeys.rawLoggingEnabled: DefaultSettings.rawLoggingEnabled,
-        SettingsKeys.debounceSeconds: DefaultSettings.debounceSeconds,
-    ])
+    SettingsStore.shared.language == .english ? en : ko
 }
 
 // MARK: - 설정 저장소 (UserDefaults 단일 창구)
@@ -63,16 +57,10 @@ func registerDefaults() {
 final class SettingsStore: ObservableObject {
     static let shared = SettingsStore()
 
-    static var currentLanguage: AppLanguage {
-        let raw = UserDefaults.standard.string(forKey: SettingsKeys.appLanguage)
-        return raw == AppLanguage.english.rawValue ? .english : .korean
-    }
-
     @Published var monitoringEnabled: Bool {
         didSet {
             guard monitoringEnabled != oldValue else { return }
             UserDefaults.standard.set(monitoringEnabled, forKey: SettingsKeys.monitoringEnabled)
-            NotificationCenter.default.post(name: .monitoringChanged, object: nil, userInfo: ["enabled": monitoringEnabled])
         }
     }
 
@@ -80,7 +68,6 @@ final class SettingsStore: ObservableObject {
         didSet {
             guard rawLoggingEnabled != oldValue else { return }
             UserDefaults.standard.set(rawLoggingEnabled, forKey: SettingsKeys.rawLoggingEnabled)
-            NotificationCenter.default.post(name: .monitoringChanged, object: nil, userInfo: ["rawLogging": rawLoggingEnabled])
         }
     }
 
@@ -100,17 +87,29 @@ final class SettingsStore: ObservableObject {
         didSet {
             guard language != oldValue else { return }
             UserDefaults.standard.set(language.rawValue, forKey: SettingsKeys.appLanguage)
-            NotificationCenter.default.post(name: .languageChanged, object: nil)
         }
     }
 
     private init() {
-        monitoringEnabled = UserDefaults.standard.object(forKey: SettingsKeys.monitoringEnabled) as? Bool ?? DefaultSettings.monitoringEnabled
-        rawLoggingEnabled = UserDefaults.standard.object(forKey: SettingsKeys.rawLoggingEnabled) as? Bool ?? DefaultSettings.rawLoggingEnabled
+        UserDefaults.standard.register(defaults: [
+            SettingsKeys.monitoringEnabled: DefaultSettings.monitoringEnabled,
+            SettingsKeys.rawLoggingEnabled: DefaultSettings.rawLoggingEnabled,
+            SettingsKeys.debounceSeconds: DefaultSettings.debounceSeconds,
+        ])
+
+        monitoringEnabled = UserDefaults.standard.bool(forKey: SettingsKeys.monitoringEnabled)
+        rawLoggingEnabled = UserDefaults.standard.bool(forKey: SettingsKeys.rawLoggingEnabled)
         _debounceSeconds = min(max(
-            UserDefaults.standard.object(forKey: SettingsKeys.debounceSeconds) as? Double ?? DefaultSettings.debounceSeconds,
+            UserDefaults.standard.double(forKey: SettingsKeys.debounceSeconds),
             DebounceLimits.lowerBound
         ), DebounceLimits.upperBound)
-        language = Self.currentLanguage
+
+        if let raw = UserDefaults.standard.string(forKey: SettingsKeys.appLanguage),
+           let saved = AppLanguage(rawValue: raw) {
+            language = saved
+        } else {
+            let prefersKorean = Locale.preferredLanguages.first?.hasPrefix("ko") ?? true
+            language = prefersKorean ? .korean : .english
+        }
     }
 }

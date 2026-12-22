@@ -4,8 +4,11 @@ import SwiftUI
 
 // MARK: - Settings View (SwiftUI)
 
+// launchAtLogin은 SMAppService 상태를 반영 — 현재 SDK의 SwiftUI @State는 SwiftUIMacros 플러그인을 요구하므로
+// swiftc 단독 빌드에서는 ObservableObject로 분리한다.
 final class SettingsModel: ObservableObject {
     @Published var launchAtLogin: Bool = false
+    @Published var requiresApproval: Bool = false
 }
 
 struct SettingsView: View {
@@ -45,9 +48,21 @@ struct SettingsView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                if model.requiresApproval {
+                    HStack {
+                        Text(tr("시스템 설정에서 로그인 항목 승인이 필요합니다.", "Approval is required in System Settings to enable Login Items."))
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button(tr("설정 열기", "Open Settings")) {
+                            SMAppService.openSystemSettingsLoginItems()
+                        }
+                        .controlSize(.small)
+                    }
+                }
                 Toggle(isOn: $settings.rawLoggingEnabled) {
                     Text(tr("RAW 로그 기록", "Log RAW data"))
-                    Text(tr("독이 보내는 원시 신호를 로그 파일에 남깁니다", "Record raw HID reports from the dock to the log file"))
+                    Text(tr("독이 보내는 원시 신호를 시스템 로그(OSLog)에 남깁니다", "Record raw HID reports from the dock to the system log (OSLog)"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -57,11 +72,11 @@ struct SettingsView: View {
                 HStack {
                     Text(tr("연속 절전 방지", "Debounce"))
                     Spacer()
-                    TextField("", value: debounceBinding, format: .number)
+                    TextField("", value: debounceBinding, format: .number.precision(.fractionLength(0...1)))
                         .textFieldStyle(.roundedBorder)
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
-                        .frame(width: 48)
+                        .frame(width: 60)
                     Text(tr("초", "s"))
                         .foregroundStyle(.secondary)
                     Stepper("", value: debounceBinding, in: debounceRange, step: 1)
@@ -75,7 +90,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("HP USB-C Dock G5", systemImage: "dock.rectangle")
                         .fontWeight(.medium)
-                    Text(tr("모니터링 대상: VID 03F0 · PID 046B", "Target: VID 03F0 · PID 046B"))
+                    Text(tr("모니터링 대상: VID \(String(format: "%04X", DockDevice.vendorID)) · PID \(String(format: "%04X", DockDevice.productID))", "Target: VID \(String(format: "%04X", DockDevice.vendorID)) · PID \(String(format: "%04X", DockDevice.productID))"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -87,23 +102,22 @@ struct SettingsView: View {
     }
 
     private func refreshLaunchAtLogin() {
-        if #available(macOS 13.0, *) {
-            model.launchAtLogin = SMAppService.mainApp.status == .enabled
-        }
+        let status = SMAppService.mainApp.status
+        model.launchAtLogin = (status == .enabled)
+        model.requiresApproval = (status == .requiresApproval)
     }
 
     private func toggleLaunchAtLogin(_ enabled: Bool) {
-        guard #available(macOS 13.0, *) else { return }
         do {
             if enabled {
                 try SMAppService.mainApp.register()
             } else {
                 try SMAppService.mainApp.unregister()
             }
-            model.launchAtLogin = enabled
-            NotificationCenter.default.post(name: .monitoringChanged, object: nil, userInfo: ["launchLogin": enabled])
+            refreshLaunchAtLogin()
+            DockLog.write(tr("로그인 시 자동 실행: \(enabled ? "등록됨" : "해제됨")", "Launch at login: \(enabled ? "enabled" : "disabled")"))
         } catch {
-            model.launchAtLogin = SMAppService.mainApp.status == .enabled
+            refreshLaunchAtLogin()
             let alert = NSAlert()
             alert.messageText = tr("로그인 항목 설정 실패", "Failed to set launch at login")
             alert.informativeText = tr(

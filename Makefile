@@ -12,16 +12,15 @@
 #
 # 배포 시 환경 변수:
 #   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+#   NOTARY_PROFILE=my-notary-profile      (권장: xcrun notarytool store-credentials로 저장)
+#   또는:
 #   APPLE_ID=you@example.com
-#   APPLE_PASSWORD=xxxx-xxxx-xxxx-xxxx   (Apple ID 앱 암호)
+#   APPLE_PASSWORD=xxxx-xxxx-xxxx-xxxx    (Apple ID 앱 암호)
 #   TEAM_ID=XXXXXXXXXX
 #
 # 빌드 옵션:
 #   VERSION       앱 버전 (CFBundleShortVersionString, 기본 1.0)
 #   BUILD_NUMBER  빌드 번호 (CFBundleVersion, 기본 1)
-#
-# 참고: APPLE_PASSWORD는 셸에서 export 하거나 make 인자로 넘기되,
-# notarytool에는 --password-env(환경변수)로 전달되어 프로세스 인자에 노출되지 않습니다.
 # ============================================================
 
 APP          := Dock Sleep App
@@ -51,9 +50,11 @@ ARCH         ?= $(if $(filter arm64,$(UNAME_M)),arm64,x86_64)
 EXECUTABLE   := DockSleepApp
 
 SIGN_IDENTITY  ?= -
+NOTARY_PROFILE ?=
 APPLE_ID       ?=
 APPLE_PASSWORD ?=
 TEAM_ID        ?=
+NOTARY_ZIP     := $(BUILD_DIR)/DockSleepApp.zip
 
 .PHONY: all build run sign notarize universal clean icon
 all: build
@@ -96,21 +97,35 @@ open:
 	@test -d "$(BUNDLE)" || (echo "ERROR: 빌드된 앱이 없습니다. 먼저 'make build' 또는 'make universal' 하세요." && exit 1)
 	open "$(BUNDLE)"
 
-sign: build
+define sign_release
 	@echo "==> Signing with identity '$(SIGN_IDENTITY)'"
 	codesign --force --options runtime --timestamp --sign "$(SIGN_IDENTITY)" --identifier "$(BUNDLE_ID)" "$(BUNDLE)"
 	codesign --verify --strict --deep "$(BUNDLE)"
 	codesign -dv --verbose=2 "$(BUNDLE)"
 	@echo "==> Signature verified"
+endef
 
-notarize: sign
-	@test -n "$(APPLE_ID)"     || (echo "ERROR: APPLE_ID not set"     && exit 1)
-	@test -n "$(APPLE_PASSWORD)" || (echo "ERROR: APPLE_PASSWORD not set" && exit 1)
-	@test -n "$(TEAM_ID)"      || (echo "ERROR: TEAM_ID not set"      && exit 1)
+sign: build
+	$(sign_release)
+
+notarize: universal
+	$(sign_release)
+	@echo "==> Archiving $(BUNDLE) for notarization..."
+	@rm -f "$(NOTARY_ZIP)"
+	ditto -c -k --keepParent "$(BUNDLE)" "$(NOTARY_ZIP)"
 	@echo "==> Submitting for notarization..."
-	NOTARY_PASSWORD="$(APPLE_PASSWORD)" xcrun notarytool submit "$(BUNDLE)" \
-		--apple-id "$(APPLE_ID)" --password-env NOTARY_PASSWORD --team-id "$(TEAM_ID)" --wait
+	@if [ -n "$(NOTARY_PROFILE)" ]; then \
+		xcrun notarytool submit "$(NOTARY_ZIP)" \
+			--keychain-profile "$(NOTARY_PROFILE)" --wait; \
+	else \
+		test -n "$(APPLE_ID)"     || (echo "ERROR: Set NOTARY_PROFILE or APPLE_ID/APPLE_PASSWORD/TEAM_ID" && exit 1); \
+		test -n "$(APPLE_PASSWORD)" || (echo "ERROR: APPLE_PASSWORD not set" && exit 1); \
+		test -n "$(TEAM_ID)"      || (echo "ERROR: TEAM_ID not set" && exit 1); \
+		xcrun notarytool submit "$(NOTARY_ZIP)" \
+			--apple-id "$(APPLE_ID)" --password "$(APPLE_PASSWORD)" --team-id "$(TEAM_ID)" --wait; \
+	fi
 	xcrun stapler staple "$(BUNDLE)"
+	@rm -f "$(NOTARY_ZIP)"
 	@echo "==> Notarization + stapling complete: $(BUNDLE)"
 
 universal: $(ICON)
