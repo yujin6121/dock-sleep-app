@@ -13,11 +13,6 @@ on:
         required: false
         type: string
         default: "1"
-      create_release:
-        description: "GitHub Release 자동 생성 및 zip 첨부"
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -95,7 +90,6 @@ jobs:
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: inputs.create_release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.meta.outputs.version }}
